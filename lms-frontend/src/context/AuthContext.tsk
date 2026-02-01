@@ -1,0 +1,77 @@
+'use client'
+import React, { createContext, useContext, useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import * as authService from '../services/auth.service'
+
+type User = {
+  id: number
+  name: string
+  email?: string
+  role?: string
+}
+
+type AuthContextType = {
+  user: User | null
+  loading: boolean
+  login: (email: string, password: string) => Promise<void>
+  logout: () => Promise<void>
+  refreshUser: () => Promise<void>
+}
+
+const AuthContext = createContext<AuthContextType | undefined>(undefined)
+
+export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [user, setUser] = useState<User | null>(null)
+  const [loading, setLoading] = useState(true)
+  const router = useRouter()
+
+  async function refreshUser() {
+    try {
+      const data = await authService.me()
+      setUser(data.user ?? null)
+    } catch (err) {
+      setUser(null)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    refreshUser()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  async function login(email: string, password: string) {
+    setLoading(true)
+    try {
+      await authService.login({ email, password })
+      await refreshUser()
+      router.push('/')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function logout() {
+    setLoading(true)
+    try {
+      await authService.logout()
+      setUser(null)
+      router.push('/auth/login')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+      {children}
+    </AuthContext.Provider>
+  )
+}
+
+export function useAuth() {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
+  return ctx
+}

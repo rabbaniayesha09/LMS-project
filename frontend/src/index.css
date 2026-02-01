@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+    background-color: #f7f9fc;
+    font-family: "Poppins", sans-serif;
+    color: #1f2937;
+}
+
+
+::-webkit-scrollbar {
+    width: 6px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #03346e;
+    border-radius: 10px;
+}
+
+@layer components {
+
+    input,
+    select,
+    textarea {
+        @apply rounded-md border border-gray-300 px-3 py-2 outline-none focus:border-primary;
+    }
+
+    .btn-primary {
+        @apply bg-primary text-white px-4 py-2 rounded-md hover:bg-primaryDark transition;
+    }
+}

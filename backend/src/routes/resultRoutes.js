@@ -2,7 +2,7 @@
 const express = require('express');
 const router = express.Router();
 const ctrl = require('../controllers/resultController');
-const { authMiddleware, requireRole } = require('../middlewares/authMiddleware');
+const { authMiddleware, requireRole } = require('../middlewares/authmiddleware');
 
 
 // teacher or admin posts result
@@ -24,6 +24,11 @@ router.put('/:id', authMiddleware, requireRole(['teacher', 'admin']), ctrl.updat
 router.delete('/:id', authMiddleware, requireRole('admin'), ctrl.deleteResult);
 // Teacher: get results by course
 router.get('/course/:courseId', authMiddleware, ctrl.getResultsByCourse);
+// PDF & summaries (result enhancements)
+router.get('/pdf/:studentId', authMiddleware, ctrl.generateResultPDF);
+router.get('/summary/:studentId', authMiddleware, ctrl.getStudentResultSummary);
+router.get('/course-summary/:courseId', authMiddleware, ctrl.getCourseResultSummary);
+
 
 
 module.exports = router;

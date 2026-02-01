@@ -17,31 +17,35 @@ model User {
   activityLogs             ActivityLog[]
   announcements            Announcement[]
   markedAttendances        Attendance[]        @relation("UserMarkedAttendances")
+  expenses                 Expense[]
+  createdChallans          FeeChallan[]        @relation("FeeCreatedBy")
+  verifiedChallans         FeeChallan[]        @relation("VerifiedByUser")
+  sentFeeReminders         FeeReminderLog[]    @relation("UserFeeReminders")
+  notifications            Notification[]
+  Payment                  Payment[]
+  payrolls                 Payroll[]
   quizzesCreated           Quiz[]
   gradedSubmissions        QuizSubmission[]
   results                  Result[]
   studentProfile           StudentProfile?
   teacherProfile           TeacherProfile?
   markedTeacherAttendances TeacherAttendance[] @relation("UserMarkedTeacherAttendances")
-  createdChallans          FeeChallan[]        @relation("FeeCreatedBy")
-  verifiedChallans         FeeChallan[]        @relation("VerifiedByUser")
-
-  Payment  Payment[]
-  expenses Expense[]
-  payrolls Payroll[]
+  Timetable                Timetable[]
 }
 
 model StudentProfile {
-  id              Int              @id @default(autoincrement())
-  userId          Int              @unique
-  enrollmentNo    String           @unique
-  program         String?
-  semester        Int?
-  attendances     Attendance[]
-  quizSubmissions QuizSubmission[]
-  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  courses         StudentCourse[]
-  feeChallans     FeeChallan[]
+  id             Int              @id @default(autoincrement())
+  userId         Int              @unique
+  enrollmentNo   String           @unique
+  program        String?
+  semester       Int?
+  area           String?
+  attendances    Attendance[]
+  FeeChallan     FeeChallan[]
+  feeReminders   FeeReminderLog[] @relation("StudentFeeReminders")
+  QuizSubmission QuizSubmission[]
+  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courses        StudentCourse[]
 
   @@map("Student")
 }
@@ -54,6 +58,7 @@ model TeacherProfile {
   courses     Course[]
   user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   attendances TeacherAttendance[]
+  Timetable   Timetable[]
 
   @@map("Teacher")
 }
@@ -69,6 +74,7 @@ model Course {
   quizzes     Quiz[]
   results     Result[]
   students    StudentCourse[]
+  Timetable   Timetable[]
 }
 
 model StudentCourse {
@@ -122,10 +128,12 @@ model Result {
   grade     String
   createdAt DateTime @default(now())
   remarks   String?
+  examType  String?
+  term      String?
   course    Course   @relation(fields: [courseId], references: [id])
   student   User     @relation(fields: [studentId], references: [id])
 
-  @@unique([studentId, courseId]) // ✅ Add this line
+  @@unique([studentId, courseId])
 }
 
 model ActivityLog {
@@ -161,8 +169,8 @@ model Question {
   text          String
   kind          String
   options       String?
-  correctAnswer String?
   points        Int     @default(1)
+  correctAnswer String?
   quiz          Quiz    @relation(fields: [quizId], references: [id])
 }
 
@@ -183,46 +191,40 @@ model QuizSubmission {
 }
 
 model FeeChallan {
-  id           Int   @id @default(autoincrement())
-  studentId    Int
-  createdById  Int?
-  verifiedById Int?
-  verifiedBy   User? @relation("VerifiedByUser", fields: [verifiedById], references: [id])
-
-  amount        Float
-  dueDate       DateTime
-  issueDate     DateTime  @default(now())
-  status        String    @default("unpaid") // unpaid | paid | overdue
-  description   String?
-  paymentDate   DateTime?
-  paymentMethod String?
-  receiptNumber String?
-  pdfUrl        String?
-
-  // ✅ New relation
+  id             Int              @id @default(autoincrement())
+  studentId      Int
+  createdById    Int?
+  amount         Float
+  dueDate        DateTime
+  issueDate      DateTime         @default(now())
+  status         String           @default("unpaid")
+  description    String?
+  paymentDate    DateTime?
+  paymentMethod  String?
+  receiptNumber  String?
+  pdfUrl         String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  verifiedById   Int?
   feeStructureId Int?
-  feeStructure   FeeStructure? @relation(fields: [feeStructureId], references: [id])
-
-  student   StudentProfile @relation(fields: [studentId], references: [id])
-  createdBy User?          @relation("FeeCreatedBy", fields: [createdById], references: [id])
-  payments  Payment[]
-
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdBy      User?            @relation("FeeCreatedBy", fields: [createdById], references: [id])
+  feeStructure   FeeStructure?    @relation(fields: [feeStructureId], references: [id])
+  student        StudentProfile   @relation(fields: [studentId], references: [id])
+  verifiedBy     User?            @relation("VerifiedByUser", fields: [verifiedById], references: [id])
+  feeReminders   FeeReminderLog[] @relation("ChallanFeeReminders")
+  payments       Payment[]
 }
 
 model Payment {
-  id           Int      @id @default(autoincrement())
+  id           Int        @id @default(autoincrement())
   feeChallanId Int
   amountPaid   Float
-  paymentDate  DateTime @default(now())
-  method       String // e.g. cash, bank transfer
+  paymentDate  DateTime   @default(now())
+  method       String
   referenceNo  String?
   receivedById Int?
-
-  // ✅ Correct relations
-  feeChallan FeeChallan @relation(fields: [feeChallanId], references: [id])
-  receivedBy User?      @relation(fields: [receivedById], references: [id])
+  feeChallan   FeeChallan @relation(fields: [feeChallanId], references: [id])
+  receivedBy   User?      @relation(fields: [receivedById], references: [id])
 }
 
 model FeeStructure {
@@ -245,9 +247,8 @@ model Expense {
   date        DateTime @default(now())
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
-
-  createdBy   User? @relation(fields: [createdById], references: [id])
   createdById Int?
+  createdBy   User?    @relation(fields: [createdById], references: [id])
 }
 
 model Payroll {
@@ -261,8 +262,73 @@ model Payroll {
   totalSalary Float
   paid        Boolean   @default(false)
   paidAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  staff       User      @relation(fields: [staffId], references: [id])
+}
 
-  staff     User     @relation(fields: [staffId], references: [id])
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  title     String
+  message   String
+  isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Timetable {
+  id             Int            @id @default(autoincrement())
+  courseId       Int
+  teacherId      Int
+  dayOfWeek      String
+  startTime      String
+  endTime        String
+  room           String?
+  semester       String?
+  createdById    Int?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  batch          String?
+  deletedAt      DateTime?
+  recurrence     Boolean        @default(false)
+  recurrenceRule String?
+  course         Course         @relation(fields: [courseId], references: [id])
+  createdBy      User?          @relation(fields: [createdById], references: [id])
+  teacher        TeacherProfile @relation(fields: [teacherId], references: [id])
+
+  @@index([teacherId, dayOfWeek])
+  @@index([semester, batch])
+}
+
+model FeeReminderLog {
+  id        Int            @id @default(autoincrement())
+  studentId Int
+  challanId Int?
+  message   String
+  method    String
+  sentAt    DateTime       @default(now())
+  sentBy    Int
+  challan   FeeChallan?    @relation("ChallanFeeReminders", fields: [challanId], references: [id])
+  admin     User           @relation("UserFeeReminders", fields: [sentBy], references: [id])
+  student   StudentProfile @relation("StudentFeeReminders", fields: [studentId], references: [id])
+}
+
+model AdmissionApplication {
+  id               Int       @id @default(autoincrement())
+  studentName      String
+  fatherName       String?
+  phone            String
+  email            String?
+  gender           String?
+  dateOfBirth      DateTime?
+  applyingForClass String
+  lastSchoolName   String?
+  lastClassPassed  String?
+  board            String?
+  area             String?
+  city             String?
+  status           String    @default("PENDING")
+  remarks          String?
+  appliedAt        DateTime  @default(now())
 }

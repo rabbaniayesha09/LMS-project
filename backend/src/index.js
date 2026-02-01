@@ -1,8 +1,44 @@
 const path = require('path');
 require('dotenv').config();
+// load scheduled jobs (no need to assign)
+require('./jobs/monthlyReports');
+
 const express = require('express');
 const cors = require('cors');
+const http = require('http');
 const app = express();
+const server = http.createServer(app); // ✅ needed for socket.io
+const { Server } = require('socket.io');
+
+const io = new Server(server, {
+    cors: {
+        origin: "*", // or specify your frontend like "http://localhost:3000"
+        methods: ["GET", "POST"],
+    },
+});
+
+let onlineUsers = {}; // store connected users
+
+io.on('connection', (socket) => {
+    console.log('⚡ User connected:', socket.id);
+
+    // register user with userId from frontend
+    socket.on('register', (userId) => {
+        onlineUsers[userId] = socket.id;
+        console.log(`✅ Registered user ${userId} with socket ${socket.id}`);
+    });
+
+    socket.on('disconnect', () => {
+        console.log('❌ User disconnected:', socket.id);
+        for (const [userId, sockId] of Object.entries(onlineUsers)) {
+            if (sockId === socket.id) delete onlineUsers[userId];
+        }
+    });
+});
+
+app.set('io', io);
+app.set('onlineUsers', onlineUsers);
+
 const activityRoutes = require('./routes/activityRoutes');
 app.use('/api/activity', activityRoutes);
 const cron = require('node-cron');
@@ -28,8 +64,18 @@ const feeChallanRoutes = require('./routes/feeChallanRoutes');
 const feeStructureRoutes = require('./routes/feeStructureRoutes');
 const expenseRoutes = require('./routes/expenseRoutes');
 const payrollRoutes = require('./routes/payrollroutes');
+const payrollAnalyticsRoutes = require('./routes/payrollAnalyticsRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const timetableRoutes = require('./routes/timetableRoutes');
+const analyticsRoutes = require('./routes/analyticsRoutes');
+require('./utils/reportScheduler');
+const reportRoutes = require('./routes/reportRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+const feeRecoveryRoutes = require('./routes/feeRecoveryRoutes');
+const studentDashboardRoutes = require('./routes/studentDashboardRoutes');
+const subjectAnalyticsRoutes = require('./routes/subjectAnalyticsRoutes');
 
-
+const admissionRoutes = require('./routes/admissionRoutes');
 
 app.use(cors());
 app.use(express.json());
@@ -56,10 +102,21 @@ app.use('/api/announcements', announcementRoutes);
 app.use('/api/results', resultRoutes);
 app.use('/api/quiz', quizRoutes);
 app.use('/api/feeChallan', feeChallanRoutes);
+app.use('/api/feeStructure', feeStructureRoutes);
 app.use('/api', expenseRoutes);
 app.use('/api/payroll', payrollRoutes);
-
-
+app.use('/api/payroll/analytics', payrollAnalyticsRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/timetable', timetableRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/feeRecovery', feeRecoveryRoutes);
+app.use('/api/studentDashboard', studentDashboardRoutes);
+app.use('/api/teacher-analytics', require('./routes/teacherAnalyticsRoutes'));
+app.use('/api/studentAnalytics', require('./routes/studentAnalyticsRoutes'));
+app.use('/api/analytics/subjects', subjectAnalyticsRoutes);
+app.use('/api/admissions', admissionRoutes);
 
 
 
@@ -80,4 +137,4 @@ cron.schedule(OVERDUE_CRON, async () => {
 
 // Start server
 const PORT = process.env.PORT || 4000;
-app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));

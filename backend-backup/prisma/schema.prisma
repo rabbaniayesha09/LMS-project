@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                       Int                 @id @default(autoincrement())
+  email                    String              @unique
+  password                 String
+  role                     String
+  name                     String
+  createdAt                DateTime            @default(now())
+  markedAttendances        Attendance[]        @relation("UserMarkedAttendances")
+  studentProfile           StudentProfile?
+  teacherProfile           TeacherProfile?
+  markedTeacherAttendances TeacherAttendance[] @relation("UserMarkedTeacherAttendances")
+}
+
+model StudentProfile {
+  id           Int             @id @default(autoincrement())
+  userId       Int             @unique
+  enrollmentNo String          @unique
+  program      String?
+  semester     Int?
+  attendances  Attendance[]
+  user         User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  courses      StudentCourse[]
+
+  @@map("Student")
+}
+
+model TeacherProfile {
+  id          Int                 @id @default(autoincrement())
+  userId      Int                 @unique
+  employeeNo  String              @unique
+  department  String?
+  courses     Course[]
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attendances TeacherAttendance[]
+
+  @@map("Teacher")
+}
+
+model Course {
+  id          Int             @id @default(autoincrement())
+  code        String          @unique
+  title       String
+  creditHours Int
+  teacherId   Int?
+  attendances Attendance[]
+  teacher     TeacherProfile? @relation(fields: [teacherId], references: [id])
+  students    StudentCourse[]
+}
+
+model StudentCourse {
+  id        Int            @id @default(autoincrement())
+  studentId Int
+  courseId  Int
+  course    Course         @relation(fields: [courseId], references: [id])
+  student   StudentProfile @relation(fields: [studentId], references: [id])
+}
+
+model Attendance {
+  id         Int            @id @default(autoincrement())
+  date       DateTime       @default(now())
+  status     String
+  studentId  Int
+  courseId   Int
+  markedById Int?
+  course     Course         @relation(fields: [courseId], references: [id])
+  markedBy   User?          @relation("UserMarkedAttendances", fields: [markedById], references: [id])
+  student    StudentProfile @relation(fields: [studentId], references: [id])
+}
+
+model TeacherAttendance {
+  id         Int            @id @default(autoincrement())
+  teacherId  Int
+  date       DateTime       @default(now())
+  status     String
+  markedById Int?
+  createdAt  DateTime       @default(now())
+  updatedAt  DateTime       @updatedAt
+  markedBy   User?          @relation("UserMarkedTeacherAttendances", fields: [markedById], references: [id])
+  teacher    TeacherProfile @relation(fields: [teacherId], references: [id])
+}

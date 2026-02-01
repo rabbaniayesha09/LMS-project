@@ -1,0 +1,14 @@
+'use client'
+import { useEffect } from 'react'
+
+export default function ClientMockStarter() {
+  useEffect(() => {
+    // Dynamically import msw only in the browser
+    if (typeof window === 'undefined') return
+    import('../../mocks/browser').then(({ worker }) => {
+      worker.start({ onUnhandledRequest: 'bypass' })
+    })
+  }, [])
+
+  return null
+}

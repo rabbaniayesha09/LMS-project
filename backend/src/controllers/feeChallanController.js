@@ -3,6 +3,8 @@ const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 const PDFDocument = require('pdfkit');
 const fs = require('fs');
+const { sendNotification } = require('../services/notificationService');
+
 const generateChallanPDF = require('../../utils/generateChallanPDF');
 const path = require('path');
 
@@ -312,6 +314,36 @@ exports.verifyPaymentProof = async (req, res) => {
                 },
             });
         }
+        // ✅ Step 3 — Auto-trigger notification for student
+        try {
+            const student = await prisma.studentProfile.findUnique({
+                where: { id: challan.studentId },
+                select: { userId: true, name: true },
+            });
+
+            if (student && student.userId) {
+                let notificationMessage = "";
+
+                if (status === "PAID") {
+                    notificationMessage = "Your fee challan has been verified and marked as PAID.";
+                } else if (status === "REJECTED") {
+                    notificationMessage = `Your fee challan was rejected. Reason: ${reason || "Not specified"}`;
+                }
+
+                await prisma.notification.create({
+                    data: {
+                        userId: student.userId,
+                        title: "Fee Challan Update",
+                        message: notificationMessage,
+                        type: "FeeChallan",
+                        createdAt: new Date(),
+                    },
+                });
+            }
+        } catch (notifyErr) {
+            console.error("Failed to send notification:", notifyErr);
+        }
+
 
         res.json({
             message: status === 'PAID' ? 'Challan verified successfully' : 'Challan rejected successfully',

@@ -1,6 +1,9 @@
 // src/controllers/resultController.js
 const prisma = require('../prismaclient');
 const { createActivity } = require('./activityController');
+const PDFDocument = require('pdfkit');
+const fs = require('fs');
+const path = require('path');
 
 
 
@@ -255,5 +258,216 @@ exports.getResultsByCourse = async (req, res) => {
     } catch (err) {
         console.error('Error fetching results by course:', err);
         return res.status(500).json({ error: 'Server error while fetching course results' });
+    }
+};
+// ======================
+// 📄 Generate Result PDF
+// ======================
+
+exports.generateResultPDF = async (req, res) => {
+    try {
+        const { studentId } = req.params;
+
+        // 1️⃣ Fetch student and their results
+        // ✅ Fetch student info
+        const student = await prisma.studentProfile.findUnique({
+            where: { id: Number(studentId) },
+            include: {
+                user: { select: { name: true, email: true } },
+            },
+        });
+
+        if (!student) return res.status(404).json({ error: 'Student not found' });
+
+        // ✅ Fetch student's results separately
+        const results = await prisma.result.findMany({
+            where: { studentId: Number(studentId) },
+            include: {
+                course: { select: { title: true, code: true, creditHours: true } },
+            },
+        });
+
+        if (!results || results.length === 0)
+            return res.status(404).json({ error: 'No results found for this student' });
+
+        // 2️⃣ Prepare output path and file name
+        const safeName = student.user.name.replace(/\s+/g, '_');
+        const pdfDir = path.join(__dirname, '../../public/results');
+        if (!fs.existsSync(pdfDir)) fs.mkdirSync(pdfDir, { recursive: true });
+        const filePath = path.join(pdfDir, `Result_${safeName}.pdf`);
+
+        // 3️⃣ Create PDF document
+        const doc = new PDFDocument({ margin: 50 });
+        const logoPath = path.join(__dirname, '../../public/logo.png');
+        const stream = fs.createWriteStream(filePath);
+        doc.pipe(stream);
+
+        // Header with logo + title
+        if (fs.existsSync(logoPath)) {
+            doc.image(logoPath, 50, 40, { width: 60 });
+        }
+        doc
+            .fontSize(18)
+            .text('University Learning Management System', 120, 50, { align: 'left' })
+            .moveDown(1)
+            .fontSize(16)
+            .text('Student Result Report', { align: 'center', underline: true })
+            .moveDown(1);
+
+        // Student Info Section
+        doc.fontSize(12).text(`Name: ${student.user.name}`);
+        doc.text(`Email: ${student.user.email}`);
+        doc.text(`Student ID: ${student.id}`);
+        doc.moveDown(1);
+
+        // Table Header
+        doc.font('Helvetica-Bold').fontSize(12);
+        doc.text('Course Code', 50, doc.y, { continued: true });
+        doc.text('Course Title', 150, doc.y, { continued: true });
+        doc.text('Marks', 350, doc.y, { continued: true });
+        doc.text('Grade', 420, doc.y, { continued: true });
+        doc.text('Remarks', 480, doc.y);
+        doc.moveDown(0.5);
+        doc.font('Helvetica').fontSize(12);
+
+        let totalMarks = 0;
+        let totalCourses = results.length;
+
+        results.forEach((r) => {
+            totalMarks += r.marks || 0;
+            doc.text(r.course.code, 50, doc.y, { continued: true });
+            doc.text(r.course.title, 150, doc.y, { continued: true });
+            doc.text(r.marks?.toString() ?? '-', 350, doc.y, { continued: true });
+            doc.text(r.grade ?? '-', 420, doc.y, { continued: true });
+            doc.text(r.remarks ?? '-', 480, doc.y);
+        });
+
+
+        doc.moveDown(1);
+
+        // Summary Section
+        const avgMarks = (totalMarks / totalCourses).toFixed(2);
+        doc
+            .font('Helvetica-Bold')
+            .text('Summary', { underline: true })
+            .moveDown(0.5)
+            .font('Helvetica')
+            .text(`Total Courses: ${totalCourses}`)
+            .text(`Total Marks: ${totalMarks}`)
+            .text(`Average Marks: ${avgMarks}`)
+            .text(`Overall Grade: ${avgMarks >= 85
+                ? 'A'
+                : avgMarks >= 70
+                    ? 'B'
+                    : avgMarks >= 55
+                        ? 'C'
+                        : avgMarks >= 40
+                            ? 'D'
+                            : 'F'
+                }`);
+
+        // Footer
+        doc.moveDown(2);
+        doc.fontSize(10).text('Generated automatically by LMS © 2025', {
+            align: 'center',
+        });
+
+        doc.end();
+
+        stream.on('finish', () => {
+            res.download(filePath, `Result_${safeName}.pdf`);
+        });
+    } catch (err) {
+        console.error('Error generating PDF:', err);
+        return res.status(500).json({ error: 'Error generating result PDF' });
+    }
+};
+
+// ===============================
+// 📈 Get Student Result Summary
+// ===============================
+exports.getStudentResultSummary = async (req, res) => {
+    try {
+        const { studentId } = req.params;
+        const { role } = req.user;
+
+        if (role !== 'admin' && !(role === 'student' && req.user.id == studentId)) {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+
+        const results = await prisma.result.findMany({
+            where: { studentId: Number(studentId) },
+            select: { marks: true, grade: true, courseId: true },
+        });
+
+        if (!results.length) {
+            return res.status(404).json({ message: 'No results found for this student' });
+        }
+
+        const totalCourses = results.length;
+        const totalMarks = results.reduce((sum, r) => sum + r.marks, 0);
+        const avgMarks = (totalMarks / totalCourses).toFixed(2);
+
+        const gradeCounts = results.reduce((acc, r) => {
+            acc[r.grade] = (acc[r.grade] || 0) + 1;
+            return acc;
+        }, {});
+
+        return res.json({
+            studentId: Number(studentId),
+            totalCourses,
+            totalMarks,
+            avgMarks,
+            gradeDistribution: gradeCounts,
+        });
+    } catch (err) {
+        console.error('Error fetching student result summary:', err);
+        return res.status(500).json({ error: 'Server error' });
+    }
+};
+// ===============================
+// 📊 Get Course Result Summary
+// ===============================
+exports.getCourseResultSummary = async (req, res) => {
+    try {
+        const { courseId } = req.params;
+        const { role, id: userId } = req.user;
+
+        if (role !== 'teacher' && role !== 'admin') {
+            return res.status(403).json({ error: 'Access denied' });
+        }
+
+        if (role === 'teacher') {
+            const teacherProfile = await prisma.teacherProfile.findUnique({ where: { userId } });
+            const course = await prisma.course.findUnique({ where: { id: Number(courseId) } });
+            if (!course || course.teacherId !== teacherProfile.id) {
+                return res.status(403).json({ error: 'You are not assigned to this course' });
+            }
+        }
+
+        const results = await prisma.result.findMany({
+            where: { courseId: Number(courseId) },
+            select: { marks: true, grade: true },
+        });
+
+        if (!results.length) return res.status(404).json({ message: 'No results found for this course' });
+
+        const total = results.length;
+        const avgMarks = (results.reduce((sum, r) => sum + r.marks, 0) / total).toFixed(2);
+        const passCount = results.filter((r) => r.grade.toUpperCase() !== 'F').length;
+        const failCount = total - passCount;
+        const passRate = ((passCount / total) * 100).toFixed(2);
+
+        return res.json({
+            courseId: Number(courseId),
+            totalResults: total,
+            avgMarks,
+            passRate,
+            passCount,
+            failCount,
+        });
+    } catch (err) {
+        console.error('Error fetching course result summary:', err);
+        return res.status(500).json({ error: 'Server error while fetching course summary' });
     }
 };
